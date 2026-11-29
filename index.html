@@ -225,6 +225,7 @@ main{max-width:1200px;margin:0 auto;padding:20px}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getFirestore, collection, query, orderBy, onSnapshot, doc, updateDoc, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyBwd7gY4QG96MKI-At38eXMVF-pQQU0F-s",
@@ -238,6 +239,7 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+const adminAuth = getAuth(app);
 
 // Partners database (different project)
 const partnersConfig = {
@@ -806,7 +808,36 @@ window.assignPartnerToBooking = async function(partnerDocId, partnerData) {
     });
 
     console.log("✓ Partner assigned to booking");
-    alert("✓ Partner assigned successfully!");
+
+    // Authenticate the admin before requesting a push notification.
+    let adminUser = adminAuth.currentUser;
+    if (!adminUser) {
+      const adminEmail = prompt("Admin email for notification verification:");
+      if (!adminEmail) throw new Error("Admin sign-in cancelled. Booking is assigned, but notification was not sent.");
+      const adminPassword = prompt("Admin password:");
+      if (!adminPassword) throw new Error("Admin sign-in cancelled. Booking is assigned, but notification was not sent.");
+      const credential = await signInWithEmailAndPassword(adminAuth, adminEmail, adminPassword);
+      adminUser = credential.user;
+    }
+
+    const idToken = await adminUser.getIdToken(true);
+    try {
+      const response = await fetch("https://tsytaxidriver.vercel.app/api/send-booking", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ bookingId: currentBookingForAssignment.id })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+      alert("✓ Partner assigned and notification sent!");
+    } catch (notifyError) {
+      console.error("Notification error:", notifyError);
+      alert("✓ Partner assigned, but notification could not be sent: " + notifyError.message);
+    }
+
     modal.classList.remove("show");
     currentBookingForAssignment = null;
   } catch (error) {
